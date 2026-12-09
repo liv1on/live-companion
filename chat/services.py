@@ -6,6 +6,8 @@
 3. Ответ LLM валидируется и применяется: реплика, настроение, факты, события.
 4. При ошибке сообщение помечается status=error, его можно отправить повторно.
 """
+import re
+
 from django.db import transaction
 
 from memory.services import add_character_event, upsert_fact
@@ -20,6 +22,16 @@ from .models import Message
 from .prompt import build_system_prompt
 
 HISTORY_LIMIT = 20
+NEWS_MARK = re.compile(r"\s*\[(\d+)\]")
+
+
+def extract_news_refs(text: str, refs: list[int], allowed: set[int]) -> tuple[str, list[int]]:
+    """Модель иногда пишет id новости прямо в тексте («… [62]») вместо news_refs.
+    Забираем такие пометки в источники и убираем их из реплики."""
+    found = [int(x) for x in NEWS_MARK.findall(text)]
+    ids = [i for i in dict.fromkeys([*refs, *found]) if i in allowed]
+    clean = NEWS_MARK.sub(lambda m: "" if int(m.group(1)) in allowed else m.group(0), text)
+    return re.sub(r"\s+([.,!?])", r"\1", clean).strip(), ids
 
 
 def save_user_message(user_key: str, text: str, about_news: NewsItem | None = None) -> Message:
@@ -64,6 +76,8 @@ def generate_reply(user_msg: Message) -> Message:
         raise
 
     data = parse_reply(raw)
+    allowed = {n.id for n in (news or [])}
+    data.reply, news_ids = extract_news_refs(data.reply, data.news_refs, allowed)
     with transaction.atomic():
         reply = Message.objects.create(
             user_key=user_key, role=Message.Role.CHARACTER, text=data.reply,
@@ -79,8 +93,7 @@ def generate_reply(user_msg: Message) -> Message:
             upsert_fact(user_key, f.key, f.value, f.importance, message=user_msg)
         for ev in data.new_character_events:
             add_character_event(user_key, ev.summary, ev.friend_id, ev.arc_id)
-        allowed = {n.id for n in (news or [])}
-        reply.news.set([i for i in data.news_refs if i in allowed])  # только реально показанные
+        reply.news.set(news_ids)  # только новости, которые модели реально показали
         for fb in data.style_feedback:
             apply_feedback(user_key, fb.param, fb.direction, fb.reason or "просьба собеседника",
                            StyleChange.Source.FEEDBACK)

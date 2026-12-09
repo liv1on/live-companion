@@ -132,3 +132,21 @@ def test_api_mood_values_are_rounded():
     r = post(Client(), "ха, смешно")
     assert r.json()["mood"]["valence"] == round(r.json()["mood"]["valence"], 2)
     assert Message.objects.count() == 2
+
+
+def test_news_id_written_in_text_becomes_source_and_is_removed(monkeypatch):
+    news_service.refresh(force=True)
+    n = NewsItem.objects.get()
+    from chat import llm
+    monkeypatch.setattr(llm.MockClient, "complete",
+                        lambda self, s, m: '{"reply": "Пишут, что открыли сквер [%d]. А у тебя как?", '
+                                           '"news_refs": []}' % n.id)
+    r = post(Client(), "какие новости?").json()["reply"]
+    assert r["text"] == "Пишут, что открыли сквер. А у тебя как?"
+    assert r["news"][0]["id"] == n.id
+
+
+def test_unknown_id_in_text_is_not_attached():
+    from chat.services import extract_news_refs
+    text, ids = extract_news_refs("Новость [5] и [7].", [], {5})
+    assert ids == [5] and text == "Новость и [7]."
