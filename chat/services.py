@@ -17,12 +17,65 @@ from news.models import NewsItem
 from style.models import StyleChange
 from style.services import apply_feedback
 
+from . import emotion
 from .llm import LLMError, get_client, parse_reply
 from .models import Message
 from .prompt import build_system_prompt
 
 HISTORY_LIMIT = 20
 NEWS_MARK = re.compile(r"\s*\[(\d+)\]")
+
+
+def infer_reaction(reaction: str, delta) -> str:
+    """Лёгкие модели часто отвечают reaction=calm даже на похвалу или грубость.
+    Если при этом настроение заметно сдвинулось, реакция выводится из сдвига."""
+    if reaction != "calm":
+        return reaction
+    if delta.irritation >= 0.1:
+        return "annoyed"
+    if delta.valence >= 0.1:
+        return "happy"
+    if delta.valence <= -0.1:
+        return "sad"
+    if delta.energy <= -0.15:
+        return "tired"
+    return reaction
+
+
+def apply_tone(data, tone) -> None:
+    """Подстраховка к LLM: явная грубость/похвала/смех/беда не должны остаться без реакции."""
+    if not tone.kind:
+        return
+    md = data.mood_delta
+    shift = emotion.MIN_SHIFT.get(tone.kind)
+    if shift:
+        delta, reason = shift
+        changed = False
+        for axis, v in delta.items():
+            cur = getattr(md, axis)
+            if (v > 0 and cur < v) or (v < 0 and cur > v):
+                setattr(md, axis, v)
+                changed = True
+        if changed and not md.reason:
+            md.reason = reason
+    if data.reaction == "calm":
+        data.reaction = tone.reaction
+
+
+STOP = {"который", "которые", "сегодня", "теперь", "просто", "очень", "этого", "здесь", "кыргызстан",
+        "бишкек", "бишкеке", "новости", "новость", "пишут", "говорят", "вообще"}
+
+
+def _stems(text: str) -> set[str]:
+    words = re.findall(r"[а-яёa-z0-9]+", text.lower())
+    return {w[:5] for w in words if len(w) >= 5 and w not in STOP}
+
+
+def match_news_by_text(text: str, news: list) -> list[int]:
+    """Запасной путь: модель пересказала новость, но не указала её id.
+    Находим новости, с заголовком которых у реплики ≥ 2 общих корня."""
+    reply = _stems(text)
+    return [n.id for n in news if len(reply & _stems(n.title)) >= 2]
 
 
 def extract_news_refs(text: str, refs: list[int], allowed: set[int]) -> tuple[str, list[int]]:
@@ -78,6 +131,10 @@ def generate_reply(user_msg: Message) -> Message:
     data = parse_reply(raw)
     allowed = {n.id for n in (news or [])}
     data.reply, news_ids = extract_news_refs(data.reply, data.news_refs, allowed)
+    if news and not news_ids:
+        news_ids = match_news_by_text(data.reply, news)
+    apply_tone(data, emotion.detect(user_msg.text))
+    data.reaction = infer_reaction(data.reaction, data.mood_delta)
     with transaction.atomic():
         reply = Message.objects.create(
             user_key=user_key, role=Message.Role.CHARACTER, text=data.reply,

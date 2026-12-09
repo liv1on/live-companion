@@ -64,6 +64,11 @@
     proud: { img: "proud" },
     explain: { img: "explain" },
   };
+  const REACTION_LABELS = {
+    happy: "😊 обрадовался", excited: "🤩 в восторге", laugh: "😂 смеётся", surprised: "😮 удивился",
+    sad: "😔 грустит", annoyed: "😠 задело", tired: "😴 устал", thinking: "🤔 задумался",
+    confused: "😵 растерялся", idea: "💡 про новость", ok: "👌 учёл просьбу", wave: "👋 написал первым",
+  };
   const MOOD_COLORS = { happy: "#22d3ee", calm: "#3b82f6", sad: "#8b5cf6", annoyed: "#f97316", tired: "#64748b" };
 
   const state = { mood: null, reactionTimer: null, busy: false, attachedNews: null, style: null, lastStatusOk: true };
@@ -162,7 +167,7 @@
     if (m.role === "character") {
       const av = document.createElement("img");
       av.className = "msg-avatar"; av.alt = "";
-      av.src = spriteUrl(m.initiative ? "wave" : (m.news?.length ? "idea" : (m.reaction || "calm")));
+      av.src = spriteUrl(m.uiReaction || (m.initiative ? "wave" : (m.news?.length ? "idea" : (m.reaction || "calm"))));
       el.appendChild(av);
     }
     const wrap = document.createElement("div"); wrap.className = "bubble-wrap";
@@ -173,7 +178,10 @@
 
     const meta = document.createElement("div"); meta.className = "meta";
     if (m.created_at) meta.append(fmtTime(m.created_at));
-    if (m.initiative) { const t = document.createElement("span"); t.className = "tag"; t.textContent = "написал первым"; meta.appendChild(t); }
+    if (m.role === "character") {
+      const r = m.uiReaction || (m.initiative ? "wave" : m.news?.length ? "idea" : m.reaction);
+      if (REACTION_LABELS[r]) { const t = document.createElement("span"); t.className = "tag"; t.textContent = REACTION_LABELS[r]; meta.appendChild(t); }
+    }
     if (m.role === "user" && m.status === "pending") meta.append(" · отправляется…");
     wrap.appendChild(meta);
 
@@ -259,12 +267,12 @@
 
   function handleReply(r) {
     state.lastStatusOk = true;
-    addMessage(r.reply);
     renderMood(r.mood);
     let reaction = r.reply.reaction || "calm";
     if (r.reply.news?.length) reaction = "idea";
     else if (r.style_changed) reaction = "ok";
     else if (reaction === "happy" && (r.mood_change?.delta.valence || 0) >= 0.15) reaction = "excited";
+    addMessage({ ...r.reply, uiReaction: reaction });
     react(reaction, r.mood_change ? captionFor(r.mood_change) : "");
     refreshPanels();
   }

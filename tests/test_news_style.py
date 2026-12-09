@@ -150,3 +150,64 @@ def test_unknown_id_in_text_is_not_attached():
     from chat.services import extract_news_refs
     text, ids = extract_news_refs("Новость [5] и [7].", [], {5})
     assert ids == [5] and text == "Новость и [7]."
+
+
+def test_retold_news_without_id_is_matched_by_words():
+    from types import SimpleNamespace as N
+    from chat.services import match_news_by_text
+    news = [N(id=1, title="В Бишкеке завершилось первенство по боксу среди юниоров"),
+            N(id=2, title="Цифровыми медуслугами воспользовались более 3 млн раз"),
+            N(id=3, title="Курс доллара вырос")]
+    reply = ("Да тут городское первенство по боксу среди юниоров закончилось. А ещё пишут, что "
+             "цифровыми медуслугами народ уже больше трёх миллионов раз воспользовался.")
+    assert match_news_by_text(reply, news) == [1, 2]
+
+
+def test_calm_reaction_upgraded_from_mood_shift():
+    from chat.llm import MoodDelta
+    from chat.services import infer_reaction
+    assert infer_reaction("calm", MoodDelta(valence=0.15)) == "happy"
+    assert infer_reaction("calm", MoodDelta(irritation=0.2)) == "annoyed"
+    assert infer_reaction("calm", MoodDelta(valence=-0.2)) == "sad"
+    assert infer_reaction("calm", MoodDelta()) == "calm"
+    assert infer_reaction("laugh", MoodDelta(valence=-0.5)) == "laugh"  # явную реакцию не трогаем
+
+
+def test_praise_shows_happy_even_if_model_says_calm(monkeypatch):
+    from chat import llm
+    monkeypatch.setattr(llm.MockClient, "complete", lambda self, s, m:
+                        '{"reply": "Ой-бой, засмущал", "reaction": "calm", '
+                        '"mood_delta": {"valence": 0.15, "reason": "похвалили"}}')
+    r = post(Client(), "ты такой талантливый").json()
+    assert r["reply"]["reaction"] == "happy"
+
+
+@pytest.mark.parametrize("text,reaction", [
+    ("ты тупой", "annoyed"), ("отстань от меня", "annoyed"),
+    ("ты такой талантливый", "happy"), ("спасибо, друг", "happy"),
+    ("ахахах", "laugh"), ("меня уволили сегодня", "sad"),
+    ("ого, серьёзно?", "surprised"), ("ок", None),
+])
+def test_tone_detector(text, reaction):
+    from chat.emotion import detect
+    assert detect(text).reaction == reaction
+
+
+def test_rudeness_always_reacts_and_shifts_mood(monkeypatch):
+    from chat import llm
+    from mood.models import MoodEvent
+    monkeypatch.setattr(llm.MockClient, "complete", lambda self, s, m:
+                        '{"reply": "Ну ладно.", "reaction": "calm", "mood_delta": {}}')
+    r = post(Client(), "ты дурак").json()
+    assert r["reply"]["reaction"] == "annoyed"
+    ev = MoodEvent.objects.get()
+    assert ev.d_irritation == pytest.approx(0.15) and ev.reason == "собеседник нагрубил"
+
+
+def test_model_reaction_kept_when_expressive(monkeypatch):
+    from chat import llm
+    monkeypatch.setattr(llm.MockClient, "complete", lambda self, s, m:
+                        '{"reply": "Ха, подкол засчитан", "reaction": "laugh", '
+                        '"mood_delta": {"irritation": 0.3, "reason": "подкол"}}')
+    r = post(Client(), "ты дурак").json()
+    assert r["reply"]["reaction"] == "laugh"  # модель решила, что это шутка — уважаем
