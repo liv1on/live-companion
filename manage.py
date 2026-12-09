@@ -6,13 +6,18 @@ import sys
 
 
 def _load_env():
-    env = os.path.join(os.path.dirname(__file__), ".env")
+    base = os.path.dirname(os.path.abspath(__file__))
+    env = os.path.join(base, ".env")
+    if not os.path.exists(env) and os.path.exists(env + ".txt"):
+        env += ".txt"  # Блокнот в Windows любит дописывать .txt
     if os.path.exists(env):
-        for line in open(env, encoding="utf-8"):
+        raw = open(env, "rb").read()
+        text = raw.decode("utf-16") if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else raw.decode("utf-8-sig", "replace")
+        for line in text.splitlines():
             line = line.strip()
             if line and not line.startswith("#") and "=" in line:
                 k, v = line.split("=", 1)
-                os.environ.setdefault(k.strip(), v.strip())
+                os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
 
 
 def main():

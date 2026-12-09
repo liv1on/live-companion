@@ -15,7 +15,7 @@ from persona.loader import get_persona
 from core import clock
 from stories.models import StoryArc
 
-from .llm import LLMError
+from .llm import LLMError, provider_info
 from .models import Message
 from .services import generate_reply, save_user_message
 
@@ -46,6 +46,12 @@ def _mood(user_key: str) -> dict:
     last = MoodEvent.objects.filter(user_key=user_key).first()
     return {**s.as_dict(), "label": describe(s),
             "last_reason": last.reason if last else None}
+
+
+@api.get("/health")
+def health(request):
+    """Какая модель подключена. Удобно проверять, подхватился ли .env."""
+    return {"ok": True, "llm": provider_info()}
 
 
 @api.get("/persona")

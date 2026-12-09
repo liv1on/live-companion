@@ -110,3 +110,18 @@ def test_missing_key_gives_503_not_crash(monkeypatch):
     r = post(Client(), "привет")
     assert r.status_code == 503
     assert Message.objects.get().status == Message.Status.ERROR
+
+
+def test_unknown_provider_is_explicit_error(monkeypatch):
+    monkeypatch.setenv("LLM_PROVIDER", "gemeni")
+    r = post(Client(), "привет")
+    assert r.status_code == 503
+    assert "Неизвестный LLM_PROVIDER" in Message.objects.get().error
+
+
+def test_health_shows_provider_without_key(monkeypatch):
+    monkeypatch.setenv("LLM_PROVIDER", "gemini")
+    monkeypatch.setenv("GEMINI_API_KEY", "secret")
+    d = Client().get("/api/health").json()["llm"]
+    assert d["provider"] == "gemini" and d["key_set"] is True
+    assert "secret" not in str(d)

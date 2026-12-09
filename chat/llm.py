@@ -196,8 +196,31 @@ class MockClient(BaseClient):
         return json.dumps(out, ensure_ascii=False)
 
 
+CLIENTS = {"mock": MockClient, "anthropic": AnthropicClient, "openai": OpenAIClient,
+           "gemini": GeminiClient, "groq": GroqClient}
+
+
 def get_client() -> BaseClient:
-    provider = os.environ.get("LLM_PROVIDER", "mock").lower()
-    clients = {"anthropic": AnthropicClient, "openai": OpenAIClient,
-               "gemini": GeminiClient, "groq": GroqClient}
-    return clients.get(provider, MockClient)()
+    provider = current_provider()
+    if provider not in CLIENTS:
+        raise LLMError(f"Неизвестный LLM_PROVIDER={provider!r}. Допустимо: {', '.join(CLIENTS)}")
+    return CLIENTS[provider]()
+
+
+def current_provider() -> str:
+    return os.environ.get("LLM_PROVIDER", "mock").strip().strip('"\'').lower() or "mock"
+
+
+def provider_info() -> dict:
+    """Что сейчас подключено — для /api/health. Сам ключ не раскрывается."""
+    provider = current_provider()
+    cls = CLIENTS.get(provider)
+    key_env = getattr(cls, "key_env", None) or ("ANTHROPIC_API_KEY" if cls is AnthropicClient else None)
+    return {
+        "provider": provider,
+        "known": cls is not None,
+        "model": os.environ.get("LLM_MODEL") or getattr(cls, "default_model", None) or
+                 ("claude-sonnet-5-5" if cls is AnthropicClient else None),
+        "key_env": key_env,
+        "key_set": bool(os.environ.get(key_env)) if key_env else None,
+    }
