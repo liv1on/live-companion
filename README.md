@@ -11,6 +11,8 @@ AI-персонаж с характером, настроением, памят�
 |---|---|---|
 | ![](docs/screenshots/02_desktop_error_retry_style.png) | ![](docs/screenshots/03_mobile_chat.png) | ![](docs/screenshots/04_mobile_character_drawer.png) |
 
+Все эмоции аватара — на странице http://127.0.0.1:8000/emotions/ ([скриншот](docs/screenshots/05_emotions.png)).
+
 *Скриншоты сняты в тестовом режиме (mock); с Gemini ответы живые.* История работы с AI — [docs/AI_WORK_LOG.md](docs/AI_WORK_LOG.md).
 
 ## Быстрый старт

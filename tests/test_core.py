@@ -173,3 +173,8 @@ def test_index_page_served():
     assert r.status_code == 200
     html = r.content.decode()
     assert "web/app.js" in html and "Айдар" in html
+
+
+def test_emotions_gallery():
+    r = Client().get("/emotions/")
+    assert r.status_code == 200 and "Эмоции Айдара" in r.content.decode()
