@@ -37,6 +37,12 @@ class NewEvent(BaseModel):
     arc_id: str = ""
 
 
+class StyleFeedback(BaseModel):
+    param: str            # verbosity | initiative | humor | emoji | slang | topic:<name>
+    direction: int = -1   # +1 больше, -1 меньше
+    reason: str = ""
+
+
 class CharacterReply(BaseModel):
     """Структура, которую LLM обязан вернуть."""
 
@@ -45,6 +51,9 @@ class CharacterReply(BaseModel):
     mood_delta: MoodDelta = MoodDelta()
     new_user_facts: list[NewFact] = []
     new_character_events: list[NewEvent] = []
+    news_refs: list[int] = []
+    style_feedback: list[StyleFeedback] = []      # прямые просьбы собеседника о стиле
+    topic_signals: list[StyleFeedback] = []       # косвенные: тема явно интересна / неинтересна
 
 
 def parse_reply(raw: str) -> CharacterReply:
@@ -177,6 +186,7 @@ class MockClient(BaseClient):
             return json.dumps({"reply": reply, "reaction": "happy"}, ensure_ascii=False)
         out = {"reply": "Кандай! Я пока в тестовом режиме, но слушаю тебя.", "reaction": "calm",
                "mood_delta": {}, "new_user_facts": [], "new_character_events": []}
+        news_ids = [int(x) for x in re.findall(r"^\[(\d+)\] ", system, re.M)]
         m = re.search(r"меня зовут (\w+)", text)
         if m:
             name = m.group(1).capitalize()
@@ -189,6 +199,16 @@ class MockClient(BaseClient):
             out["reaction"] = "annoyed"
             out["mood_delta"] = {"valence": -0.15, "irritation": 0.25,
                                  "reason": "собеседник нагрубил"}
+        elif "короче" in text:
+            out["reply"] = "Понял, буду короче."
+            out["style_feedback"] = [{"param": "verbosity", "direction": -1,
+                                      "reason": "попросил писать короче"}]
+        elif news_ids:
+            out["reply"] = "Видел новость, обсудим?"
+            out["news_refs"] = news_ids[:1]
+            out["reaction"] = "surprised"
+        elif "новост" in text:
+            out["reply"] = "Честно, не видел сегодня новостей."
         elif "ха" in text or "смешн" in text:
             out["reply"] = "Ой-бой, насмешил)"
             out["reaction"] = "laugh"

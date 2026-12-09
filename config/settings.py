@@ -44,6 +44,8 @@ INSTALLED_APPS = [
     "memory",
     "chat",
     "stories",
+    "news",
+    "style",
 ]
 
 MIDDLEWARE = [
@@ -132,3 +134,15 @@ MAILERS = {
         "BACKEND": "django.core.mail.backends.console.EmailBackend",
     },
 }
+
+
+# Реальные новости: RSS-ленты СМИ Кыргызстана (можно переопределить через NEWS_FEEDS в .env,
+# формат: "Название|url;Название|url").
+NEWS_FEEDS = [
+    tuple(x.split("|", 1)) for x in os.environ.get("NEWS_FEEDS", "").split(";") if "|" in x
+] or [
+    ("Вечерний Бишкек", "https://www.vb.kg/?rss"),
+    ("Sputnik Кыргызстан", "https://ru.sputnik.kg/export/rss2/archive/index.xml"),
+    ("K-News", "https://knews.kg/feed/"),
+]
+NEWS_REFRESH_MINUTES = 30

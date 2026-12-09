@@ -13,7 +13,11 @@ from mood.services import describe, get_state
 from persona.loader import get_persona
 
 from core import clock
+from news import services as news_service
+from news.models import NewsItem
 from stories.models import StoryArc
+from style import services as style_service
+from style.models import StyleChange
 
 from .llm import LLMError, provider_info
 from .models import Message
@@ -34,17 +38,26 @@ class SkipIn(Schema):
 class ChatIn(Schema):
     user_key: str
     text: str
+    news_id: int | None = None  # «обсудить эту новость» из интерфейса
+
+
+class StyleIn(Schema):
+    user_key: str
+    params: dict[str, float]  # {"verbosity": 0.3, "topic:news": -0.5}
 
 
 def _msg(m: Message) -> dict:
     return {"id": m.id, "role": m.role, "text": m.text, "status": m.status,
-            "reaction": m.reaction, "error": m.error, "initiative": m.initiative, "created_at": m.created_at.isoformat()}
+            "reaction": m.reaction, "error": m.error, "initiative": m.initiative,
+            "created_at": m.created_at.isoformat(),
+            "news": [n.as_dict() for n in m.news.all()] if m.role == Message.Role.CHARACTER else [],
+            "about_news": m.about_news.as_dict() if m.about_news_id else None}
 
 
 def _mood(user_key: str) -> dict:
     s = get_state(user_key)
     last = MoodEvent.objects.filter(user_key=user_key).first()
-    return {**s.as_dict(), "label": describe(s),
+    return {**{k: round(v, 2) for k, v in s.as_dict().items()}, "label": describe(s),
             "last_reason": last.reason if last else None}
 
 
@@ -74,14 +87,50 @@ def state(request, user_key: str):
                     "happened_at": e.happened_at.isoformat()}
                    for e in CharacterEvent.objects.filter(user_key=user_key)[:20]],
         "mood_log": [{"reason": e.reason, "source": e.source,
-                      "delta": {"valence": e.d_valence, "energy": e.d_energy,
-                                "irritation": e.d_irritation},
+                      "delta": {"valence": round(e.d_valence, 2), "energy": round(e.d_energy, 2),
+                                "irritation": round(e.d_irritation, 2)},
                       "created_at": e.created_at.isoformat()}
                      for e in MoodEvent.objects.filter(user_key=user_key)[:20]],
         "arcs": [{"id": a.arc_id, "title": a.title, "friend_id": a.friend_id, "step": a.step,
                   "status": a.status} for a in StoryArc.objects.filter(user_key=user_key)],
         "now": clock.now(user_key).isoformat(),
+        "style": style_service.as_dict(style_service.get_settings(user_key)),
+        "style_log": _style_log(user_key),
     }
+
+
+def _style_log(user_key: str) -> list[dict]:
+    return [{"param": c.param, "old": c.old_value, "new": c.new_value, "reason": c.reason,
+             "source": c.source, "created_at": c.created_at.isoformat()}
+            for c in StyleChange.objects.filter(user_key=user_key)[:20]]
+
+
+@api.get("/news")
+def news(request, refresh: bool = True):
+    """Свежие новости Кыргызстана с источниками. При сбое лент отдаются сохранённые."""
+    stats = news_service.refresh() if refresh else {"skipped": True}
+    return {"items": [n.as_dict() for n in news_service.latest(limit=15)], "refresh": stats}
+
+
+@api.get("/style")
+def style_get(request, user_key: str):
+    return {**style_service.as_dict(style_service.get_settings(user_key)),
+            "log": _style_log(user_key)}
+
+
+@api.patch("/style")
+def style_set(request, payload: StyleIn):
+    """Ручная настройка (ползунки). Значения всё равно обрезаются по LIMITS."""
+    for param, value in payload.params.items():
+        style_service.set_param(payload.user_key, param, value, "ручная настройка",
+                                StyleChange.Source.MANUAL)
+    return style_get(request, payload.user_key)
+
+
+@api.post("/style/reset")
+def style_reset(request, payload: UserIn):
+    style_service.reset(payload.user_key)
+    return style_get(request, payload.user_key)
 
 
 @api.post("/session/open")
@@ -113,7 +162,12 @@ def debug_skip(request, payload: SkipIn):
 def chat(request, payload: ChatIn):
     if not payload.text.strip():
         raise HttpError(400, "Пустое сообщение")
-    user_msg = save_user_message(payload.user_key, payload.text)
+    about = None
+    if payload.news_id is not None:
+        about = NewsItem.objects.filter(id=payload.news_id).first()
+        if not about:
+            raise HttpError(404, "Новость не найдена")
+    user_msg = save_user_message(payload.user_key, payload.text, about_news=about)
     clock.touch(payload.user_key)
     return _respond(user_msg)
 

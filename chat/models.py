@@ -21,6 +21,11 @@ class Message(models.Model):
     reaction = models.CharField(max_length=20, blank=True)
     # Персонаж написал первым (а не ответил на сообщение).
     initiative = models.BooleanField(default=False)
+    # Ответ персонажа: на какие реальные новости он ссылался (показываются как источники).
+    news = models.ManyToManyField("news.NewsItem", blank=True, related_name="messages")
+    # Сообщение пользователя: новость, которую он открыл и хочет обсудить.
+    about_news = models.ForeignKey("news.NewsItem", null=True, blank=True,
+                                   on_delete=models.SET_NULL, related_name="+")
     reply_to = models.ForeignKey("self", null=True, blank=True, on_delete=models.SET_NULL,
                                  related_name="replies")
     created_at = models.DateTimeField(auto_now_add=True)

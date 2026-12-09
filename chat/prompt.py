@@ -16,7 +16,9 @@ from core import clock
 from memory.services import canon_prompt_block, facts_prompt_block
 from mood.models import MoodEvent
 from mood.services import get_state, mood_prompt_block
+from news.services import news_prompt_block
 from persona.loader import get_persona, persona_prompt_block
+from style.services import TOPICS, style_prompt_block
 
 from .llm import REACTIONS
 
@@ -30,6 +32,9 @@ RULES = """Правила поведения:
 - Твои личные истории вымышлены и не выдавай их за реальные новости. Реальные новости обсуждай только если они даны в блоке новостей, и ссылайся на источник.
 - Если собеседник рассказал о себе что-то важное и долговечное (имя, работа, планы, близкие, предпочтения) — добавь это в new_user_facts.
 - Если ты рассказал новое событие своей жизни — добавь его кратко в new_character_events, чтобы не забыть.
+- Факты из твоей биографии и о друзьях (профессии, отношения, где живут) не меняй и не додумывай им противоречащее. Азамат — фронтенд, а не бэкенд, и т.п.
+- Если собеседник просит изменить манеру общения (короче/длиннее, меньше/больше шуток, эмодзи, словечек, реже/чаще писать первым, не говорить о какой-то теме) — добавь это в style_feedback и сразу следуй просьбе. Но характер не меняй: если просят то, что против твоей натуры, спокойно скажи об этом.
+- Если собеседник явно увлёкся темой или явно избегает её — отметь в topic_signals (это мягче, чем просьба).
 - mood_delta: насколько этот обмен репликами изменил твоё настроение (обычно от -0.2 до +0.2 по каждой оси, часто 0) и почему одной фразой."""
 
 FORMAT = f"""Ответь СТРОГО одним JSON-объектом без текста вокруг:
@@ -38,11 +43,15 @@ FORMAT = f"""Ответь СТРОГО одним JSON-объектом без �
   "reaction": один из {REACTIONS},
   "mood_delta": {{"valence": 0.0, "energy": 0.0, "irritation": 0.0, "reason": "почему"}},
   "new_user_facts": [{{"key": "short_snake_case", "value": "факт", "importance": 1-5}}],
-  "new_character_events": [{{"summary": "что случилось", "friend_id": "azamat|aiperi|daniyar|", "arc_id": ""}}]
-}}"""
+  "new_character_events": [{{"summary": "что случилось", "friend_id": "azamat|aiperi|daniyar|", "arc_id": ""}}],
+  "news_refs": [id новостей из блока РЕАЛЬНЫЕ НОВОСТИ, которые ты упомянул],
+  "style_feedback": [{{"param": "verbosity|initiative|humor|emoji|slang|topic:<тема>", "direction": 1 или -1, "reason": "..."}}],
+  "topic_signals": [{{"param": "topic:<тема>", "direction": 1 или -1, "reason": "..."}}]
+}}
+Темы: {", ".join(TOPICS)}. Пустые списки оставляй пустыми."""
 
 
-def build_system_prompt(user_key: str, now: datetime | None = None) -> str:
+def build_system_prompt(user_key: str, now: datetime | None = None, news=None) -> str:
     persona = get_persona()
     tz = ZoneInfo(persona.get("timezone", "Asia/Bishkek"))
     local = (now or clock.now(user_key)).astimezone(tz)
@@ -55,6 +64,8 @@ def build_system_prompt(user_key: str, now: datetime | None = None) -> str:
         mood_prompt_block(state, recent),
         facts_prompt_block(user_key),
         canon_prompt_block(user_key),
+        style_prompt_block(user_key),
+        *([news_prompt_block(news)] if news is not None else []),
         RULES,
         FORMAT,
     ]

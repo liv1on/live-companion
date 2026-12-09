@@ -25,13 +25,14 @@ from memory.services import add_character_event, canon_prompt_block
 from mood.models import MoodEvent
 from mood.services import apply_delta
 from persona.loader import get_persona, persona_prompt_block
+from style.services import opener_threshold_hours
 
 from .models import StoryArc
 
 log = logging.getLogger(__name__)
 
 STEP_EVERY_HOURS = 8      # пауза, после которой в жизни персонажа что-то происходит
-OPENER_AFTER_HOURS = 3    # пауза, после которой персонаж пишет первым
+# Пауза, после которой персонаж пишет первым, зависит от параметра initiative (style).
 MAX_STEPS_PER_VISIT = 2
 MAX_STEPS_PER_ARC = 5     # после этого сюжет завершается
 
@@ -164,7 +165,7 @@ def open_session(user_key: str) -> dict:
     hours = clock.hours_since_last_seen(user_key)
     events = live_between_visits(user_key, hours) if hours else []
     opener = None
-    if hours is None or hours >= OPENER_AFTER_HOURS:
+    if hours is None or hours >= opener_threshold_hours(user_key):
         opener = write_opener(user_key, hours)
     clock.touch(user_key)
     return {"hours_away": hours, "events": events, "opener": opener}
