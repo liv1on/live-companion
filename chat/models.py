@@ -1,0 +1,30 @@
+from django.db import models
+
+
+class Message(models.Model):
+    class Role(models.TextChoices):
+        USER = "user", "Пользователь"
+        CHARACTER = "character", "Персонаж"
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "Ожидает ответа"
+        DONE = "done", "Отвечено"
+        ERROR = "error", "Ошибка ответа"
+
+    user_key = models.CharField(max_length=64, db_index=True)
+    role = models.CharField(max_length=16, choices=Role.choices)
+    text = models.TextField()
+    # Для сообщений пользователя: получил ли он ответ.
+    status = models.CharField(max_length=16, choices=Status.choices, default=Status.DONE)
+    error = models.CharField(max_length=300, blank=True)
+    # Для ответов персонажа: какой реакцией их сопроводить в интерфейсе.
+    reaction = models.CharField(max_length=20, blank=True)
+    reply_to = models.ForeignKey("self", null=True, blank=True, on_delete=models.SET_NULL,
+                                 related_name="replies")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at", "id"]
+
+    def __str__(self):
+        return f"[{self.role}] {self.text[:40]}"

@@ -1,0 +1,151 @@
+"""Клиент LLM с единым интерфейсом и структурированным JSON-ответом.
+
+Провайдер выбирается переменной окружения LLM_PROVIDER: anthropic | openai | mock.
+mock работает без ключа — для тестов, демо и проверки сценария «сервис упал».
+"""
+import json
+import os
+import re
+
+import httpx
+from pydantic import BaseModel, Field, ValidationError
+
+
+class LLMError(Exception):
+    """Любой сбой внешнего сервиса: сеть, таймаут, 5xx, лимиты."""
+
+
+REACTIONS = ["calm", "happy", "laugh", "surprised", "sad", "annoyed", "tired", "thinking", "confused"]
+
+
+class MoodDelta(BaseModel):
+    valence: float = 0.0
+    energy: float = 0.0
+    irritation: float = 0.0
+    reason: str = ""
+
+
+class NewFact(BaseModel):
+    key: str
+    value: str
+    importance: int = Field(default=3, ge=1, le=5)
+
+
+class NewEvent(BaseModel):
+    summary: str
+    friend_id: str = ""
+    arc_id: str = ""
+
+
+class CharacterReply(BaseModel):
+    """Структура, которую LLM обязан вернуть."""
+
+    reply: str
+    reaction: str = "calm"
+    mood_delta: MoodDelta = MoodDelta()
+    new_user_facts: list[NewFact] = []
+    new_character_events: list[NewEvent] = []
+
+
+def parse_reply(raw: str) -> CharacterReply:
+    """Достаёт JSON из ответа модели. Если JSON сломан — весь текст считается репликой."""
+    match = re.search(r"\{.*\}", raw, re.S)
+    if match:
+        try:
+            data = CharacterReply.model_validate(json.loads(match.group(0)))
+            if data.reaction not in REACTIONS:
+                data.reaction = "calm"
+            return data
+        except (json.JSONDecodeError, ValidationError):
+            pass
+    return CharacterReply(reply=raw.strip() or "…")
+
+
+class BaseClient:
+    def complete(self, system: str, messages: list[dict]) -> str:
+        raise NotImplementedError
+
+
+class AnthropicClient(BaseClient):
+    url = "https://api.anthropic.com/v1/messages"
+
+    def __init__(self):
+        self.key = os.environ["ANTHROPIC_API_KEY"]
+        self.model = os.environ.get("LLM_MODEL", "claude-sonnet-5-5")
+
+    def complete(self, system, messages):
+        try:
+            r = httpx.post(
+                self.url,
+                headers={"x-api-key": self.key, "anthropic-version": "2023-06-01"},
+                json={"model": self.model, "max_tokens": 1024, "system": system,
+                      "messages": [{"role": "assistant" if m["role"] == "character" else "user",
+                                    "content": m["text"]} for m in messages]},
+                timeout=float(os.environ.get("LLM_TIMEOUT", 40)),
+            )
+            r.raise_for_status()
+            return "".join(b.get("text", "") for b in r.json()["content"])
+        except (httpx.HTTPError, KeyError) as e:
+            raise LLMError(str(e)) from e
+
+
+class OpenAIClient(BaseClient):
+    url = "https://api.openai.com/v1/chat/completions"
+
+    def __init__(self):
+        self.key = os.environ["OPENAI_API_KEY"]
+        self.model = os.environ.get("LLM_MODEL", "gpt-4o-mini")
+
+    def complete(self, system, messages):
+        msgs = [{"role": "system", "content": system}] + [
+            {"role": "assistant" if m["role"] == "character" else "user", "content": m["text"]}
+            for m in messages
+        ]
+        try:
+            r = httpx.post(
+                self.url,
+                headers={"Authorization": f"Bearer {self.key}"},
+                json={"model": self.model, "messages": msgs,
+                      "response_format": {"type": "json_object"}},
+                timeout=float(os.environ.get("LLM_TIMEOUT", 40)),
+            )
+            r.raise_for_status()
+            return r.json()["choices"][0]["message"]["content"]
+        except (httpx.HTTPError, KeyError, IndexError) as e:
+            raise LLMError(str(e)) from e
+
+
+class MockClient(BaseClient):
+    """Простые правила вместо модели. Нужен, чтобы проект запускался без ключа.
+
+    Если в сообщении есть слово «сбой», имитирует падение сервиса.
+    """
+
+    def complete(self, system, messages):
+        text = messages[-1]["text"].lower() if messages else ""
+        if "сбой" in text:
+            raise LLMError("mock: имитация недоступности сервиса")
+        out = {"reply": "Кандай! Я пока в тестовом режиме, но слушаю тебя.", "reaction": "calm",
+               "mood_delta": {}, "new_user_facts": [], "new_character_events": []}
+        m = re.search(r"меня зовут (\w+)", text)
+        if m:
+            name = m.group(1).capitalize()
+            out["reply"] = f"Жакшы, {name}, приятно познакомиться! Я Айдар."
+            out["reaction"] = "happy"
+            out["new_user_facts"] = [{"key": "name", "value": name, "importance": 5}]
+            out["mood_delta"] = {"valence": 0.1, "reason": "познакомился с новым человеком"}
+        elif any(w in text for w in ("дурак", "тупой", "бесишь")):
+            out["reply"] = "Э, давай без этого. Что случилось?"
+            out["reaction"] = "annoyed"
+            out["mood_delta"] = {"valence": -0.15, "irritation": 0.25,
+                                 "reason": "собеседник нагрубил"}
+        elif "ха" in text or "смешн" in text:
+            out["reply"] = "Ой-бой, насмешил)"
+            out["reaction"] = "laugh"
+            out["mood_delta"] = {"valence": 0.15, "reason": "посмеялся над шуткой собеседника"}
+        return json.dumps(out, ensure_ascii=False)
+
+
+def get_client() -> BaseClient:
+    provider = os.environ.get("LLM_PROVIDER", "mock").lower()
+    return {"anthropic": AnthropicClient, "openai": OpenAIClient}.get(provider, MockClient)()
