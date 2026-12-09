@@ -196,4 +196,17 @@ def _respond(user_msg: Message):
             status=503,
         )
     user_msg.refresh_from_db()
-    return {"user_message": _msg(user_msg), "reply": _msg(reply), "mood": _mood(user_msg.user_key)}
+    ev = MoodEvent.objects.filter(message=reply).first()
+    style_changed = StyleChange.objects.filter(
+        user_key=user_msg.user_key, source=StyleChange.Source.FEEDBACK,
+        created_at__gte=user_msg.created_at).exists()
+    return {
+        "user_message": _msg(user_msg),
+        "reply": _msg(reply),
+        "mood": _mood(user_msg.user_key),
+        # что именно этот ответ сделал с настроением — для подписи под аватаром
+        "mood_change": {"reason": ev.reason,
+                        "delta": {"valence": round(ev.d_valence, 2), "energy": round(ev.d_energy, 2),
+                                  "irritation": round(ev.d_irritation, 2)}} if ev else None,
+        "style_changed": style_changed,
+    }

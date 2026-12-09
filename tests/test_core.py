@@ -166,3 +166,10 @@ def test_bad_key_is_not_retried(monkeypatch):
     with pytest.raises(llm.LLMError):
         llm.get_client().complete("s", [{"role": "user", "text": "x"}])
     assert len(calls) == 1
+
+
+def test_index_page_served():
+    r = Client().get("/")
+    assert r.status_code == 200
+    html = r.content.decode()
+    assert "web/app.js" in html and "Айдар" in html

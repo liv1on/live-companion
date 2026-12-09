@@ -46,6 +46,7 @@ INSTALLED_APPS = [
     "stories",
     "news",
     "style",
+    "web",
 ]
 
 MIDDLEWARE = [

@@ -1,0 +1,139 @@
+{% load static %}<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Айдар — живой собеседник</title>
+  <link rel="icon" href="{% static 'web/avatar/wave.webp' %}">
+  <link rel="stylesheet" href="{% static 'web/app.css' %}">
+</head>
+<body>
+<div class="app" id="app" data-avatar-base="{% static 'web/avatar/' %}">
+
+  <!-- ЛЕВАЯ ПАНЕЛЬ: персонаж -->
+  <aside class="side side-left" id="sideLeft" aria-label="Персонаж">
+    <button class="icon-btn close-drawer" data-close="sideLeft" aria-label="Закрыть">✕</button>
+
+    <div class="hero">
+      <div class="avatar-stage" id="avatarStage">
+        <div class="avatar-ring" id="avatarRing">
+          <img class="avatar-img" id="avatarImg" alt="Айдар" src="{% static 'web/avatar/calm.webp' %}">
+        </div>
+        <div class="avatar-fx" id="avatarFx" aria-hidden="true"></div>
+      </div>
+      <h1 class="hero-name">Айдар <span class="hero-age" id="heroAge"></span></h1>
+      <p class="hero-sub" id="heroSub">Бишкек</p>
+      <p class="reaction-caption" id="reactionCaption" aria-live="polite"></p>
+    </div>
+
+    <section class="card">
+      <h2 class="card-title">Настроение <span class="mood-label" id="moodLabel">—</span></h2>
+      <div class="mood-bars" id="moodBars"></div>
+      <p class="hint" id="moodReason"></p>
+    </section>
+
+    <section class="card">
+      <h2 class="card-title">Друзья</h2>
+      <ul class="friends" id="friends"></ul>
+    </section>
+
+    <section class="card">
+      <h2 class="card-title">Его истории <span class="badge badge-fiction">вымысел</span></h2>
+      <ul class="arcs" id="arcs"></ul>
+    </section>
+  </aside>
+
+  <!-- ЦЕНТР: чат -->
+  <main class="chat" aria-label="Переписка">
+    <header class="chat-head">
+      <button class="icon-btn only-mobile" data-open="sideLeft" aria-label="Об Айдаре">
+        <img class="mini-avatar" id="headAvatar" alt="" src="{% static 'web/avatar/calm.webp' %}">
+      </button>
+      <div class="chat-head-text">
+        <div class="chat-title">Айдар</div>
+        <div class="chat-status" id="chatStatus"><span class="dot"></span> на связи</div>
+      </div>
+      <div class="chat-head-actions">
+        <span class="llm-pill" id="llmPill" title="Какая модель отвечает"></span>
+        <button class="btn btn-ghost" id="skipBtn" title="Перемотать время для демо: прошли сутки">⏩<span class="skip-text"> Прошли сутки</span></button>
+        <button class="icon-btn only-narrow" data-open="sideRight" aria-label="Память, новости, стиль">☰</button>
+      </div>
+    </header>
+
+    <div class="banner" id="banner" hidden></div>
+
+    <div class="messages" id="messages" aria-live="polite">
+      <div class="empty" id="emptyState">Загружаю переписку…</div>
+    </div>
+
+    <form class="composer" id="composer" autocomplete="off">
+      <div class="composer-news" id="composerNews" hidden></div>
+      <div class="composer-row">
+        <textarea id="input" rows="1" placeholder="Напиши Айдару…" aria-label="Сообщение"></textarea>
+        <button class="send" id="sendBtn" type="submit" aria-label="Отправить">
+          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M3.4 20.4 21 12 3.4 3.6l-.1 6.5L15 12 3.3 13.9z"/></svg>
+        </button>
+      </div>
+    </form>
+  </main>
+
+  <!-- ПРАВАЯ ПАНЕЛЬ: память, новости, стиль, журнал -->
+  <aside class="side side-right" id="sideRight" aria-label="Память, новости и настройки">
+    <button class="icon-btn close-drawer" data-close="sideRight" aria-label="Закрыть">✕</button>
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-tab="memory" role="tab">Память</button>
+      <button class="tab" data-tab="news" role="tab">Новости</button>
+      <button class="tab" data-tab="style" role="tab">Стиль</button>
+      <button class="tab" data-tab="why" role="tab">Почему?</button>
+    </nav>
+
+    <section class="tab-panel active" id="tab-memory">
+      <h3 class="panel-title">Что Айдар знает о тебе</h3>
+      <ul class="facts" id="facts"></ul>
+      <h3 class="panel-title">Что произошло у него <span class="badge badge-fiction">вымысел</span></h3>
+      <ul class="events" id="events"></ul>
+    </section>
+
+    <section class="tab-panel" id="tab-news">
+      <div class="panel-head">
+        <h3 class="panel-title">Новости Кыргызстана <span class="badge badge-real">реальные</span></h3>
+        <button class="btn btn-ghost btn-sm" id="newsRefresh">Обновить</button>
+      </div>
+      <p class="hint" id="newsHint"></p>
+      <ul class="news-list" id="newsList"></ul>
+    </section>
+
+    <section class="tab-panel" id="tab-style">
+      <div class="panel-head">
+        <h3 class="panel-title">Стиль общения</h3>
+        <button class="btn btn-ghost btn-sm" id="styleReset">Сбросить</button>
+      </div>
+      <p class="hint">Меняется от твоих просьб («пиши короче») и от ползунков. Пределы не дают стереть характер Айдара.</p>
+      <div class="sliders" id="styleSliders"></div>
+      <h3 class="panel-title">Интерес к темам</h3>
+      <div class="sliders" id="topicSliders"></div>
+      <h3 class="panel-title">Журнал изменений</h3>
+      <ul class="log" id="styleLog"></ul>
+    </section>
+
+    <section class="tab-panel" id="tab-why">
+      <h3 class="panel-title">Почему менялось настроение</h3>
+      <ul class="log" id="moodLog"></ul>
+      <h3 class="panel-title">Из чего собирается ответ</h3>
+      <ol class="layers">
+        <li><b>Характер</b> — биография, друзья, привычки. Не меняется.</li>
+        <li><b>Время</b> — сейчас в Бишкеке; утром он на смене.</li>
+        <li><b>Настроение</b> — три шкалы и последние причины.</li>
+        <li><b>Память</b> — факты о тебе и события его жизни.</li>
+        <li><b>Стиль</b> — подстроен под тебя в пределах.</li>
+        <li><b>Новости</b> — только когда о них говорите.</li>
+      </ol>
+    </section>
+  </aside>
+
+  <div class="scrim" id="scrim" hidden></div>
+  <div class="toast" id="toast" role="status" hidden></div>
+</div>
+<script src="{% static 'web/app.js' %}"></script>
+</body>
+</html>
