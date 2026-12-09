@@ -1,6 +1,6 @@
 """Клиент LLM с единым интерфейсом и структурированным JSON-ответом.
 
-Провайдер выбирается переменной окружения LLM_PROVIDER: anthropic | openai | mock.
+Провайдер выбирается переменной окружения LLM_PROVIDER: gemini | groq | anthropic | openai | mock.
 mock работает без ключа — для тестов, демо и проверки сценария «сервис упал».
 """
 import json
@@ -70,7 +70,9 @@ class AnthropicClient(BaseClient):
     url = "https://api.anthropic.com/v1/messages"
 
     def __init__(self):
-        self.key = os.environ["ANTHROPIC_API_KEY"]
+        self.key = os.environ.get("ANTHROPIC_API_KEY", "")
+        if not self.key:
+            raise LLMError("Не задан ANTHROPIC_API_KEY в .env")
         self.model = os.environ.get("LLM_MODEL", "claude-sonnet-5-5")
 
     def complete(self, system, messages):
@@ -89,12 +91,18 @@ class AnthropicClient(BaseClient):
             raise LLMError(str(e)) from e
 
 
-class OpenAIClient(BaseClient):
+class OpenAICompatibleClient(BaseClient):
+    """OpenAI и все сервисы с OpenAI-совместимым API (Gemini, Groq)."""
+
     url = "https://api.openai.com/v1/chat/completions"
+    key_env = "OPENAI_API_KEY"
+    default_model = "gpt-4o-mini"
 
     def __init__(self):
-        self.key = os.environ["OPENAI_API_KEY"]
-        self.model = os.environ.get("LLM_MODEL", "gpt-4o-mini")
+        self.key = os.environ.get(self.key_env, "")
+        if not self.key:
+            raise LLMError(f"Не задан {self.key_env} в .env")
+        self.model = os.environ.get("LLM_MODEL") or self.default_model
 
     def complete(self, system, messages):
         msgs = [{"role": "system", "content": system}] + [
@@ -110,9 +118,28 @@ class OpenAIClient(BaseClient):
                 timeout=float(os.environ.get("LLM_TIMEOUT", 40)),
             )
             r.raise_for_status()
-            return r.json()["choices"][0]["message"]["content"]
+            return r.json()["choices"][0]["message"]["content"] or ""
+        except httpx.HTTPStatusError as e:
+            raise LLMError(f"{e.response.status_code}: {e.response.text[:200]}") from e
         except (httpx.HTTPError, KeyError, IndexError) as e:
             raise LLMError(str(e)) from e
+
+
+class OpenAIClient(OpenAICompatibleClient):
+    pass
+
+
+class GeminiClient(OpenAICompatibleClient):
+    # Gemini поддерживает OpenAI-совместимый эндпоинт.
+    url = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+    key_env = "GEMINI_API_KEY"
+    default_model = "gemini-flash-latest"
+
+
+class GroqClient(OpenAICompatibleClient):
+    url = "https://api.groq.com/openai/v1/chat/completions"
+    key_env = "GROQ_API_KEY"
+    default_model = "llama-3.3-70b-versatile"
 
 
 class MockClient(BaseClient):
@@ -171,4 +198,6 @@ class MockClient(BaseClient):
 
 def get_client() -> BaseClient:
     provider = os.environ.get("LLM_PROVIDER", "mock").lower()
-    return {"anthropic": AnthropicClient, "openai": OpenAIClient}.get(provider, MockClient)()
+    clients = {"anthropic": AnthropicClient, "openai": OpenAIClient,
+               "gemini": GeminiClient, "groq": GroqClient}
+    return clients.get(provider, MockClient)()

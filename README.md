@@ -74,7 +74,7 @@ API-документация: http://localhost:8000/api/docs
 
 ## LLM-провайдеры
 
-`LLM_PROVIDER=mock | anthropic | openai`. Mock — простые правила для тестов и демо;
+`LLM_PROVIDER=mock | gemini | groq | anthropic | openai`. Gemini и Groq имеют бесплатные тарифы. Mock — простые правила для тестов и демо;
 слово «сбой» в сообщении имитирует падение сервиса.
 
 ## API

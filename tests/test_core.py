@@ -79,3 +79,34 @@ def test_broken_json_from_llm_becomes_plain_reply(monkeypatch):
     monkeypatch.setattr(llm.MockClient, "complete", lambda self, s, m: "просто текст без json")
     r = post(Client(), "привет")
     assert r.json()["reply"]["text"] == "просто текст без json"
+
+
+def test_gemini_client_request_and_missing_key(monkeypatch):
+    import httpx
+    from chat import llm
+
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.setenv("LLM_PROVIDER", "gemini")
+    with pytest.raises(llm.LLMError):
+        llm.get_client()
+
+    monkeypatch.setenv("GEMINI_API_KEY", "k")
+    sent = {}
+
+    def fake_post(url, headers, json, timeout):
+        sent.update(url=url, auth=headers["Authorization"], model=json["model"])
+        return httpx.Response(200, json={"choices": [{"message": {"content": '{"reply": "ок"}'}}]},
+                              request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(llm.httpx, "post", fake_post)
+    out = llm.get_client().complete("sys", [{"role": "user", "text": "hi"}])
+    assert "generativelanguage.googleapis.com" in sent["url"] and sent["auth"] == "Bearer k"
+    assert llm.parse_reply(out).reply == "ок"
+
+
+def test_missing_key_gives_503_not_crash(monkeypatch):
+    monkeypatch.setenv("LLM_PROVIDER", "gemini")
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    r = post(Client(), "привет")
+    assert r.status_code == 503
+    assert Message.objects.get().status == Message.Status.ERROR
