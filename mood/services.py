@@ -1,8 +1,7 @@
 """Логика настроения: применение изменений, затухание к базе, описание для промпта."""
 from datetime import datetime
 
-from django.utils import timezone
-
+from core import clock
 from persona.loader import get_persona
 
 from .models import MoodEvent, MoodState
@@ -27,7 +26,7 @@ def baseline() -> dict:
 
 def get_state(user_key: str, now: datetime | None = None) -> MoodState:
     """Возвращает настроение, предварительно применив затухание к базе."""
-    now = now or timezone.now()
+    now = now or clock.now(user_key)
     base = baseline()
     state, created = MoodState.objects.get_or_create(
         user_key=user_key, defaults={**base, "updated_at": now}
@@ -67,7 +66,7 @@ def apply_delta(
     state = get_state(user_key)
     for axis, d in clipped.items():
         setattr(state, axis, _clamp(axis, getattr(state, axis) + d))
-    state.updated_at = timezone.now()
+    state.updated_at = clock.now(user_key)
     state.save()
 
     return MoodEvent.objects.create(

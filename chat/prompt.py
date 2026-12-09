@@ -12,12 +12,15 @@
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+from core import clock
 from memory.services import canon_prompt_block, facts_prompt_block
 from mood.models import MoodEvent
 from mood.services import get_state, mood_prompt_block
 from persona.loader import get_persona, persona_prompt_block
 
 from .llm import REACTIONS
+
+WEEKDAYS = ["понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье"]
 
 RULES = """Правила поведения:
 - Ты живой человек в переписке, а не ассистент. Не предлагай «помочь с чем-нибудь ещё», не пиши списками.
@@ -42,13 +45,13 @@ FORMAT = f"""Ответь СТРОГО одним JSON-объектом без �
 def build_system_prompt(user_key: str, now: datetime | None = None) -> str:
     persona = get_persona()
     tz = ZoneInfo(persona.get("timezone", "Asia/Bishkek"))
-    local = (now or datetime.now(tz)).astimezone(tz)
+    local = (now or clock.now(user_key)).astimezone(tz)
     state = get_state(user_key)
     recent = list(MoodEvent.objects.filter(user_key=user_key)[:3])
 
     blocks = [
         persona_prompt_block(),
-        f"Сейчас у тебя {local:%d.%m.%Y, %A, %H:%M} (время Бишкека). Учитывай это: утром ты на смене, вечером дома.",
+        f"Сейчас у тебя {local:%d.%m.%Y}, {WEEKDAYS[local.weekday()]}, {local:%H:%M} (время Бишкека). Учитывай это: утром ты на смене, вечером дома.",
         mood_prompt_block(state, recent),
         facts_prompt_block(user_key),
         canon_prompt_block(user_key),

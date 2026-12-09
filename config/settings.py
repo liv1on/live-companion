@@ -38,10 +38,12 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
+    "core",
     "persona",
     "mood",
     "memory",
     "chat",
+    "stories",
 ]
 
 MIDDLEWARE = [

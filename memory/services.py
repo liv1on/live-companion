@@ -1,5 +1,5 @@
 """Работа с памятью: сохранение фактов о собеседнике и канона событий персонажа."""
-from django.utils import timezone
+from core import clock
 
 from .models import CharacterEvent, UserFact
 
@@ -25,7 +25,7 @@ def add_character_event(user_key: str, summary: str, friend_id: str = "", arc_id
         summary=summary.strip()[:500],
         friend_id=friend_id or "",
         arc_id=arc_id or "",
-        happened_at=timezone.now(),
+        happened_at=clock.now(user_key),
         told_to_user=told_to_user,
     )
 
@@ -47,5 +47,6 @@ def canon_prompt_block(user_key: str) -> str:
     lines = ["Канон — события твоей жизни, которые уже произошли (от новых к старым). "
              "Не противоречь им; если что-то изменилось, объясни почему:"]
     for e in events:
-        lines.append(f"- {e.happened_at:%d.%m.%Y}: {e.summary}")
+        mark = "" if e.told_to_user else " [ещё не рассказал собеседнику — можешь рассказать к слову]"
+        lines.append(f"- {e.happened_at:%d.%m.%Y}: {e.summary}{mark}")
     return "\n".join(lines)

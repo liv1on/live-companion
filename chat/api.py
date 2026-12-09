@@ -3,6 +3,7 @@
 user_key — идентификатор собеседника. Фронтенд генерирует его один раз
 и хранит у себя; так у каждого браузера своя память и своё настроение.
 """
+from django.conf import settings
 from ninja import NinjaAPI, Schema
 from ninja.errors import HttpError
 
@@ -11,11 +12,23 @@ from mood.models import MoodEvent
 from mood.services import describe, get_state
 from persona.loader import get_persona
 
+from core import clock
+from stories.models import StoryArc
+
 from .llm import LLMError
 from .models import Message
 from .services import generate_reply, save_user_message
 
 api = NinjaAPI(title="Живой собеседник", version="0.1")
+
+
+class UserIn(Schema):
+    user_key: str
+
+
+class SkipIn(Schema):
+    user_key: str
+    hours: float = 24
 
 
 class ChatIn(Schema):
@@ -25,7 +38,7 @@ class ChatIn(Schema):
 
 def _msg(m: Message) -> dict:
     return {"id": m.id, "role": m.role, "text": m.text, "status": m.status,
-            "reaction": m.reaction, "error": m.error, "created_at": m.created_at.isoformat()}
+            "reaction": m.reaction, "error": m.error, "initiative": m.initiative, "created_at": m.created_at.isoformat()}
 
 
 def _mood(user_key: str) -> dict:
@@ -59,7 +72,35 @@ def state(request, user_key: str):
                                 "irritation": e.d_irritation},
                       "created_at": e.created_at.isoformat()}
                      for e in MoodEvent.objects.filter(user_key=user_key)[:20]],
+        "arcs": [{"id": a.arc_id, "title": a.title, "friend_id": a.friend_id, "step": a.step,
+                  "status": a.status} for a in StoryArc.objects.filter(user_key=user_key)],
+        "now": clock.now(user_key).isoformat(),
     }
+
+
+@api.post("/session/open")
+def session_open(request, payload: UserIn):
+    """Вызывается при открытии чата: жизнь персонажа за время паузы + сообщение первым."""
+    from stories.services import open_session  # локальный импорт: stories зависит от chat
+
+    res = open_session(payload.user_key)
+    return {
+        "hours_away": res["hours_away"],
+        "events": [{"summary": e.summary, "friend_id": e.friend_id, "arc_id": e.arc_id}
+                   for e in res["events"]],
+        "opener": _msg(res["opener"]) if res["opener"] else None,
+        "mood": _mood(payload.user_key),
+    }
+
+
+@api.post("/debug/skip")
+def debug_skip(request, payload: SkipIn):
+    """Перемотка времени для демо: «прошли сутки». Доступно только при DEBUG."""
+    if not settings.DEBUG:
+        raise HttpError(404, "Not found")
+    if not 0 < payload.hours <= 24 * 14:
+        raise HttpError(400, "hours: от 0 до 336")
+    return {"now": clock.skip(payload.user_key, payload.hours).isoformat()}
 
 
 @api.post("/chat")
@@ -67,6 +108,7 @@ def chat(request, payload: ChatIn):
     if not payload.text.strip():
         raise HttpError(400, "Пустое сообщение")
     user_msg = save_user_message(payload.user_key, payload.text)
+    clock.touch(payload.user_key)
     return _respond(user_msg)
 
 

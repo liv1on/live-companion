@@ -121,10 +121,33 @@ class MockClient(BaseClient):
     Если в сообщении есть слово «сбой», имитирует падение сервиса.
     """
 
+    STORY = {
+        "azamat_seoul": ["Азамат сказал, что прошёл последнее собеседование, и теперь ждёт решения до конца недели.",
+                         "Азамату прислали оффер из Сеула. Он позвал Айдара на плов, чтобы всё обсудить."],
+        "aiperi_exhibition": ["Айпери выбрала 12 снимков для выставки, два из них — снимки Айдара из Ала-Арчи.",
+                              "В арт-кафе перенесли выставку на неделю: у них ремонт. Айпери злится."],
+        "latte_championship": ["Айдар впервые за неделю вылил ровного лебедя, правда, одного из десяти.",
+                               "Айдар записался на чемпионат официально — пути назад нет."],
+    }
+
     def complete(self, system, messages):
         text = messages[-1]["text"].lower() if messages else ""
-        if "сбой" in text:
+        if "сбой" in text or "MOCK_FAIL" in system:
             raise LLMError("mock: имитация недоступности сервиса")
+        if "ЗАДАЧА: STORY_STEP" in system:
+            arc = re.search(r"Продолжи сюжет (\w+)", messages[-1]["text"]).group(1)
+            sec = re.search(r"Что уже было в этом сюжете:\n(.*?)\n\n", system, re.S)
+            done = len([l for l in sec.group(1).splitlines() if "(пока ничего)" not in l]) if sec else 0
+            steps = self.STORY.get(arc, ["Ничего особенного не произошло."])
+            summary = steps[min(done, len(steps) - 1)]
+            return json.dumps({"summary": summary, "mood_valence": 0.1, "mood_energy": -0.05,
+                               "mood_reason": summary, "finished": done + 1 >= len(steps)},
+                              ensure_ascii=False)
+        if "ЗАДАЧА: OPENER" in system:
+            first = "самый первый разговор" in system
+            reply = ("Кандай! Я Айдар, варю кофе на Киевской. А ты чем занимаешься?" if first
+                     else "Салам! Слушай, у меня тут новости, расскажу?")
+            return json.dumps({"reply": reply, "reaction": "happy"}, ensure_ascii=False)
         out = {"reply": "Кандай! Я пока в тестовом режиме, но слушаю тебя.", "reaction": "calm",
                "mood_delta": {}, "new_user_facts": [], "new_character_events": []}
         m = re.search(r"меня зовут (\w+)", text)

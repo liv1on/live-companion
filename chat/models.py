@@ -19,6 +19,8 @@ class Message(models.Model):
     error = models.CharField(max_length=300, blank=True)
     # Для ответов персонажа: какой реакцией их сопроводить в интерфейсе.
     reaction = models.CharField(max_length=20, blank=True)
+    # Персонаж написал первым (а не ответил на сообщение).
+    initiative = models.BooleanField(default=False)
     reply_to = models.ForeignKey("self", null=True, blank=True, on_delete=models.SET_NULL,
                                  related_name="replies")
     created_at = models.DateTimeField(auto_now_add=True)
