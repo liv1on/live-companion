@@ -125,3 +125,44 @@ def test_health_shows_provider_without_key(monkeypatch):
     d = Client().get("/api/health").json()["llm"]
     assert d["provider"] == "gemini" and d["key_set"] is True
     assert "secret" not in str(d)
+
+
+def _gemini_with(monkeypatch, responses):
+    import httpx
+    from chat import llm
+    monkeypatch.setenv("LLM_PROVIDER", "gemini")
+    monkeypatch.setenv("GEMINI_API_KEY", "k")
+    monkeypatch.setenv("LLM_RETRY_DELAY", "0")
+    calls = []
+
+    def fake_post(url, headers, json, timeout):
+        calls.append(json["model"])
+        code, body = responses.pop(0)
+        return httpx.Response(code, json=body, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(llm.httpx, "post", fake_post)
+    return llm, calls
+
+
+OK = (200, {"choices": [{"message": {"content": '{"reply": "ок"}'}}]})
+BUSY = (503, {"error": {"message": "high demand"}})
+
+
+def test_overload_is_retried(monkeypatch):
+    llm, calls = _gemini_with(monkeypatch, [BUSY, OK])
+    assert llm.parse_reply(llm.get_client().complete("s", [{"role": "user", "text": "x"}])).reply == "ок"
+    assert len(calls) == 2
+
+
+def test_fallback_model_used_after_retries(monkeypatch):
+    llm, calls = _gemini_with(monkeypatch, [BUSY, BUSY, BUSY, OK])
+    monkeypatch.setenv("LLM_FALLBACK_MODEL", "backup-model")
+    llm.get_client().complete("s", [{"role": "user", "text": "x"}])
+    assert calls[-1] == "backup-model"
+
+
+def test_bad_key_is_not_retried(monkeypatch):
+    llm, calls = _gemini_with(monkeypatch, [(400, {"error": "bad key"}), OK])
+    with pytest.raises(llm.LLMError):
+        llm.get_client().complete("s", [{"role": "user", "text": "x"}])
+    assert len(calls) == 1

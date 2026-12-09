@@ -4,15 +4,27 @@
 mock работает без ключа — для тестов, демо и проверки сценария «сервис упал».
 """
 import json
+import logging
 import os
 import re
+import time
 
 import httpx
 from pydantic import BaseModel, Field, ValidationError
 
 
+log = logging.getLogger(__name__)
+
+
 class LLMError(Exception):
     """Любой сбой внешнего сервиса: сеть, таймаут, 5xx, лимиты."""
+
+    def __init__(self, message: str, retryable: bool = False):
+        super().__init__(message)
+        self.retryable = retryable
+
+
+RETRYABLE_STATUS = {429, 500, 502, 503, 504}
 
 
 REACTIONS = ["calm", "happy", "laugh", "surprised", "sad", "annoyed", "tired", "thinking", "confused"]
@@ -113,25 +125,51 @@ class OpenAICompatibleClient(BaseClient):
             raise LLMError(f"Не задан {self.key_env} в .env")
         self.model = os.environ.get("LLM_MODEL") or self.default_model
 
-    def complete(self, system, messages):
-        msgs = [{"role": "system", "content": system}] + [
-            {"role": "assistant" if m["role"] == "character" else "user", "content": m["text"]}
-            for m in messages
-        ]
+    def _call(self, model, msgs):
         try:
             r = httpx.post(
                 self.url,
                 headers={"Authorization": f"Bearer {self.key}"},
-                json={"model": self.model, "messages": msgs,
+                json={"model": model, "messages": msgs,
                       "response_format": {"type": "json_object"}},
                 timeout=float(os.environ.get("LLM_TIMEOUT", 40)),
             )
             r.raise_for_status()
             return r.json()["choices"][0]["message"]["content"] or ""
         except httpx.HTTPStatusError as e:
-            raise LLMError(f"{e.response.status_code}: {e.response.text[:200]}") from e
+            code = e.response.status_code
+            raise LLMError(f"{code}: {e.response.text[:200]}", retryable=code in RETRYABLE_STATUS) from e
+        except httpx.TimeoutException as e:
+            raise LLMError(f"таймаут: {e}", retryable=True) from e
         except (httpx.HTTPError, KeyError, IndexError) as e:
-            raise LLMError(str(e)) from e
+            raise LLMError(str(e), retryable=isinstance(e, httpx.TransportError)) from e
+
+    def complete(self, system, messages):
+        msgs = [{"role": "system", "content": system}] + [
+            {"role": "assistant" if m["role"] == "character" else "user", "content": m["text"]}
+            for m in messages
+        ]
+        return with_retries(lambda model: self._call(model, msgs), self.model)
+
+
+def with_retries(call, model: str):
+    """Повторяет временные сбои (перегрузка, 429/5xx, таймаут) с паузой,
+    а если не помогло — пробует запасную модель LLM_FALLBACK_MODEL."""
+    attempts = int(os.environ.get("LLM_RETRIES", 2)) + 1
+    models = [model] + [m for m in [os.environ.get("LLM_FALLBACK_MODEL", "").strip()] if m and m != model]
+    last = None
+    for mdl in models:
+        for i in range(attempts):
+            try:
+                return call(mdl)
+            except LLMError as e:
+                last = e
+                if not e.retryable:
+                    raise
+                log.warning("LLM %s, попытка %s/%s: %s", mdl, i + 1, attempts, e)
+                if i + 1 < attempts:
+                    time.sleep(float(os.environ.get("LLM_RETRY_DELAY", 1.5)) * (i + 1))
+    raise last
 
 
 class OpenAIClient(OpenAICompatibleClient):
