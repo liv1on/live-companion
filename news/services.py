@@ -53,6 +53,8 @@ def parse_rss(xml_text: str, source: str) -> list[dict]:
 
 def refresh(force: bool = False) -> dict:
     """Обновляет новости из всех лент. Возвращает статистику по каждой ленте."""
+    if getattr(settings, "NEWS_OFFLINE", False):
+        return {"offline": True}
     if not force and cache.get(CACHE_KEY):
         return {"skipped": True}
     stats = {}

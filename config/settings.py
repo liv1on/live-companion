@@ -147,3 +147,5 @@ NEWS_FEEDS = [
     ("K-News", "https://knews.kg/feed/"),
 ]
 NEWS_REFRESH_MINUTES = 30
+# 1 — не обращаться к RSS (офлайн); используйте python manage.py load_sample_news
+NEWS_OFFLINE = os.environ.get("NEWS_OFFLINE", "0") == "1"

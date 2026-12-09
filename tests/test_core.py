@@ -178,3 +178,29 @@ def test_index_page_served():
 def test_emotions_gallery():
     r = Client().get("/emotions/")
     assert r.status_code == 200 and "Эмоции Айдара" in r.content.decode()
+
+
+def test_full_reset_command_and_api(settings):
+    from django.core.management import call_command
+    from core.services import reset_user
+    from memory.models import UserFact
+    settings.DEBUG = True
+    post(Client(), "меня зовут Санжар")
+    post(Client(), "ты тупой")
+    assert UserFact.objects.exists() and MoodEvent.objects.exists()
+    r = Client().post("/api/debug/reset", {"user_key": U}, content_type="application/json")
+    assert r.status_code == 200
+    assert not Message.objects.exists() and not UserFact.objects.exists() and not MoodEvent.objects.exists()
+    post(Client(), "привет")
+    call_command("reset_companion", "--all")
+    assert not Message.objects.exists()
+
+
+def test_sample_news_offline(settings):
+    from django.core.management import call_command
+    from news.models import NewsItem
+    settings.NEWS_OFFLINE = True
+    call_command("load_sample_news")
+    assert NewsItem.objects.filter(title__startswith="ПРИМЕР").count() == 3
+    r = post(Client(), "какие новости?")
+    assert r.json()["reply"]["news"]  # mock ссылается на первую показанную новость

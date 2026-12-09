@@ -453,7 +453,14 @@
     x.setAttribute("aria-label", "Убрать новость");
     x.addEventListener("click", detachNews);
     box.append(s, x);
-    const input = $("input");
+    $("fullReset").addEventListener("click", async () => {
+    const b = $("fullReset");
+    if (b.dataset.armed !== "1") { b.dataset.armed = "1"; b.textContent = "Точно? Нажми ещё раз"; setTimeout(() => { b.dataset.armed = ""; b.textContent = "Сбросить всё"; }, 4000); return; }
+    try { await api("/debug/reset", { method: "POST", body: { user_key: USER } }); location.reload(); }
+    catch (e) { toast(e.status === 404 ? "Сброс доступен только при DJANGO_DEBUG=1" : e.message); }
+  });
+
+  const input = $("input");
     if (!input.value.trim()) input.value = "Видел эту новость? Что думаешь?";
     closeDrawers(); input.focus();
   }
@@ -514,6 +521,13 @@
   $("styleReset").addEventListener("click", async () => {
     try { const r = await api("/style/reset", { method: "POST", body: { user_key: USER } }); renderStyle(r, r.log); toast("Стиль сброшен к исходному"); react("ok", "вернулся к своему обычному стилю"); }
     catch (e) { toast(e.message); }
+  });
+
+  $("fullReset").addEventListener("click", async () => {
+    const b = $("fullReset");
+    if (b.dataset.armed !== "1") { b.dataset.armed = "1"; b.textContent = "Точно? Нажми ещё раз"; setTimeout(() => { b.dataset.armed = ""; b.textContent = "Сбросить всё"; }, 4000); return; }
+    try { await api("/debug/reset", { method: "POST", body: { user_key: USER } }); location.reload(); }
+    catch (e) { toast(e.status === 404 ? "Сброс доступен только при DJANGO_DEBUG=1" : e.message); }
   });
 
   const input = $("input");

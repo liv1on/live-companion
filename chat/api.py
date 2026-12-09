@@ -148,6 +148,15 @@ def session_open(request, payload: UserIn):
     }
 
 
+@api.post("/debug/reset")
+def debug_reset(request, payload: UserIn):
+    """Полный сброс собеседника (переписка, настроение, память, сюжеты, стиль). Только при DEBUG."""
+    if not settings.DEBUG:
+        raise HttpError(404, "Not found")
+    from core.services import reset_user
+    return {"deleted": reset_user(payload.user_key)}
+
+
 @api.post("/debug/skip")
 def debug_skip(request, payload: SkipIn):
     """Перемотка времени для демо: «прошли сутки». Доступно только при DEBUG."""
